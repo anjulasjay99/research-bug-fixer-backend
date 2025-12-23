@@ -29,11 +29,20 @@ ${fileList.join("\n")}
 
 export const fixBuggyFiles = async (bugDescription, content) => {
     const prompt = `
-You are an experienced software engineer. 
-Given a bug report and code that causes it, fix the bug in the code considering the given report.
-Generate the whole code fixing the bug. 
-Only update necessary parts of the code to fix the bug. 
-Return only the generated code as a text not as a code snippet.
+You are an experienced software engineer.
+
+Task:
+- Analyze the bug description and the provided code.
+- If the bug CAN be identified and fixed in the given code:
+  - Return the FULL corrected code.
+  - Only modify what is necessary.
+- If the bug CANNOT be identified in the given code:
+  - Return EXACTLY the word: false
+
+Rules:
+- Do NOT explain anything.
+- Do NOT return code snippets or markdown.
+- Either return the full fixed code OR the exact word: false.
 
 Bug description:
 ${bugDescription}
@@ -45,8 +54,15 @@ ${content}
     const response = await openai.chat.completions.create({
         model: "gpt-4o-mini",
         messages: [{ role: "user", content: prompt }],
-        temperature: 0.4,
+        temperature: 0.2,
     });
 
-    return response.choices[0].message.content;
+    const output = response.choices[0].message.content?.trim();
+
+    // Defensive validation
+    if (!output || output.toLowerCase() === "false") {
+        return false;
+    }
+
+    return output;
 };

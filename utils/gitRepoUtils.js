@@ -12,14 +12,18 @@ export const pullRepository = async (issueKey) => {
     try {
         await deleteGitRepository();
         console.log("📥 Cloning repository...");
+
         const git = simpleGit();
         await git.clone(REPO_URL, LOCAL_PATH);
 
         const repo = simpleGit(LOCAL_PATH);
-        await repo.fetch();
-        await repo.pull("origin", "main");
+
+        await repo.pull("origin", "HEAD");
+
+        console.log("✅ Repository ready");
     } catch (err) {
         console.error("❌ Git error:", err.message);
+        throw err;
     }
 };
 

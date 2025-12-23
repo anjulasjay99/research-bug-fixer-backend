@@ -9,6 +9,7 @@ import {
 } from "../utils/gitRepoUtils.js";
 import path from "path";
 import { fixBuggyFiles, predictBuggyFiles } from "../utils/openaiUtils.js";
+import { getBuggyFiles } from "../utils/bugFinderUtil.js";
 
 const router = Router();
 
@@ -21,6 +22,8 @@ router.post("/jira-webhook", async (req, res) => {
         // Ensure payload has issue data
         if (!issue) {
             return res.status(400).send("Invalid webhook payload");
+        } else {
+            res.status(200).send("Webhook processed");
         }
 
         const issueType = issue.fields?.issuetype?.name;
@@ -29,7 +32,7 @@ router.post("/jira-webhook", async (req, res) => {
         const issueDescription = issue.fields?.description;
 
         // Only process Bugs
-        if (issueType === "Bug") {
+        if (issueType === "Bug" && Boolean(issueDescription)) {
             console.log("🐞 New/Updated Bug Issue Received:");
             console.log("Key:", issueKey);
             console.log("Title:", issueTitle);
@@ -39,30 +42,50 @@ router.post("/jira-webhook", async (req, res) => {
             const fileList = await getFileList(LOCAL_PATH);
             console.log("Files:", fileList);
 
-            const openaiRes = await predictBuggyFiles(
+            const buggyFileList = await getBuggyFiles(
+                issueTitle,
                 issueDescription,
-                fileList
+                fileList,
+                10
             );
-            console.log("Buggy File:", openaiRes);
+            console.log("Buggy Files:", JSON.stringify(buggyFileList));
 
-            const fileContent = await readFileAsString(openaiRes);
-            console.log("File Content:", fileContent);
+            let generatedFix = false;
+            let fixedFileIndex = -1;
 
-            const generatedFix = await fixBuggyFiles(
-                issueDescription,
-                fileContent
+            for (let i = 0; i < buggyFileList.length; i++) {
+                const filePath = buggyFileList[i].file;
+
+                const fileContent = await readFileAsString(filePath);
+                console.log("Trying file:", filePath);
+
+                const result = await fixBuggyFiles(
+                    issueDescription,
+                    fileContent
+                );
+
+                if (result !== false) {
+                    generatedFix = result;
+                    fixedFileIndex = i;
+                    break;
+                }
+            }
+
+            if (!generatedFix) {
+                console.log("No fix found in any file");
+                return false; // or throw error
+            }
+
+            await writeFileContent(
+                buggyFileList[fixedFileIndex].file,
+                generatedFix
             );
 
-            console.log("Generated Fix:", generatedFix);
-
-            await writeFileContent(openaiRes, generatedFix);
             await pushCodeChanges(issueKey, issueTitle);
-            //await deleteGitRepository();
+            await deleteGitRepository();
         } else {
             console.log(`Ignored issue of type: ${issueType}`);
         }
-
-        res.status(200).send("Webhook processed");
     } catch (err) {
         console.error("Error handling Jira webhook:", err);
         res.status(500).send("Server error");
