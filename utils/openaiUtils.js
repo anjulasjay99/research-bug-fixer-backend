@@ -27,12 +27,20 @@ ${fileList.join("\n")}
     return response.choices[0].message.content;
 };
 
-export const fixBuggyFiles = async (bugDescription, content) => {
+export const fixBuggyFiles = async (bugDescription, content, logs = []) => {
+    const errorLogsSection = logs.length
+        ? `
+
+Error Logs:
+${logs.map((log) => `- ${log}`).join("\n")}`
+        : "";
+
     const prompt = `
 You are an experienced software engineer.
 
 Task:
-- Analyze the bug description and the provided code.
+- Analyze the bug description, error logs (if present) and the provided code.
+- If no error logs are given, continue with the given details.
 - If the bug CAN be identified and fixed in the given code:
   - Return the FULL corrected code.
   - Only modify what is necessary.
@@ -48,7 +56,7 @@ Bug description:
 ${bugDescription}
 
 Code:
-${content}
+${content}${errorLogsSection}
 `;
 
     const response = await openai.chat.completions.create({

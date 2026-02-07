@@ -10,10 +10,15 @@ import {
 import path from "path";
 import { fixBuggyFiles, predictBuggyFiles } from "../utils/openaiUtils.js";
 import { getBuggyFiles } from "../utils/bugFinderUtil.js";
+import { getLogs } from "../utils/logFinderUtil.js";
+import dotenv from "dotenv";
+
+dotenv.config();
 
 const router = Router();
 
 const LOCAL_PATH = path.join(process.cwd(), "git-repos");
+const INCLUDE_LOGS = process.env.INCLUDE_LOGS == "true" ? true : false;
 
 router.post("/jira-webhook", async (req, res) => {
     try {
@@ -46,22 +51,53 @@ router.post("/jira-webhook", async (req, res) => {
                 issueTitle,
                 issueDescription,
                 fileList,
-                10
+                10,
             );
             console.log("Buggy Files:", JSON.stringify(buggyFileList));
 
             let generatedFix = false;
             let fixedFileIndex = -1;
+            let logs = [];
+
+            if (INCLUDE_LOGS) {
+                logs = await getLogs(
+                    buggyFileList.map(
+                        ({ file }) =>
+                            file
+                                .replace(/^git-repos[\\/]/, "") // remove leading "git-repos\" or "git-repos/"
+                                .replace(/\\/g, "/"), // convert Windows slashes to Unix
+                    ),
+                );
+            } else {
+                console.log("ignoring logs");
+            }
 
             for (let i = 0; i < buggyFileList.length; i++) {
                 const filePath = buggyFileList[i].file;
+
+                let fileLogs = [];
+
+                if (INCLUDE_LOGS) {
+                    // Find the corresponding logs for this file
+                    const fileLog = logs.find(
+                        (log) =>
+                            log.file ===
+                            filePath
+                                .replace(/^git-repos[\\/]/, "")
+                                .replace(/\\/g, "/"),
+                    ); // convert Windows slashes to Unix);
+                    fileLogs = fileLog ? fileLog.logs : [];
+                }
+
+                console.log(`logs: ${JSON.stringify(fileLogs)}`);
 
                 const fileContent = await readFileAsString(filePath);
                 console.log("Trying file:", filePath);
 
                 const result = await fixBuggyFiles(
                     issueDescription,
-                    fileContent
+                    fileContent,
+                    fileLogs,
                 );
 
                 if (result !== false) {
@@ -78,7 +114,7 @@ router.post("/jira-webhook", async (req, res) => {
 
             await writeFileContent(
                 buggyFileList[fixedFileIndex].file,
-                generatedFix
+                generatedFix,
             );
 
             await pushCodeChanges(issueKey, issueTitle);
