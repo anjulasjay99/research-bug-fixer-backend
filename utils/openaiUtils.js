@@ -60,12 +60,14 @@ ${content}${errorLogsSection}
 `;
 
     const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: "gpt-5-mini",
         messages: [{ role: "user", content: prompt }],
-        temperature: 0.2,
+        temperature: 1,
     });
 
     const output = response.choices[0].message.content?.trim();
+
+    console.log(`OpenAI output: ${output}`);
 
     // Defensive validation
     if (!output || output.toLowerCase() === "false") {

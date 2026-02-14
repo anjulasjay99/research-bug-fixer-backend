@@ -13,19 +13,23 @@ import path from "path";
 import dotenv from "dotenv";
 dotenv.config();
 
-const LOCAL_PATH = path.join(process.cwd(), "git-repos");
+const LOCAL_PATH =
+    "D:\\Me\\Msc - SLIIT\\Y6S1\\Research\\Application\\eval-repos\\zulip";
 const INCLUDE_LOGS = process.env.INCLUDE_LOGS === "true";
 
 export async function handleSingleBug(issueKey, issueTitle, issueDescription) {
-    await pullRepository(issueKey);
+    // await pullRepository(issueKey);
 
+    console.log("Getting the file list");
     const fileList = await getFileList(LOCAL_PATH);
+    // console.log(`Files: ${fileList}`);
     const buggyFileList = await getBuggyFiles(
         issueTitle,
         issueDescription,
         fileList,
-        10,
+        3,
     );
+    console.log(`buggfiles: ${JSON.stringify(buggyFileList)}`);
 
     let logs = [];
     if (INCLUDE_LOGS) {
@@ -51,6 +55,8 @@ export async function handleSingleBug(issueKey, issueTitle, issueDescription) {
 
         const fileContent = await readFileAsString(filePath);
 
+        console.log(`Trying file: ${filePath}`);
+
         const result = await fixBuggyFiles(
             issueDescription,
             fileContent,
@@ -60,7 +66,7 @@ export async function handleSingleBug(issueKey, issueTitle, issueDescription) {
         if (result !== false) {
             await writeFileContent(filePath, result);
             await pushCodeChanges(issueKey, issueTitle);
-            await deleteGitRepository();
+            // await deleteGitRepository();
             return;
         }
     }

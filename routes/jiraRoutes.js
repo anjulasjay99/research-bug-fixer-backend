@@ -7,6 +7,7 @@ dotenv.config();
 
 const router = Router();
 const CHECK_MULTIPLE_BUGS = process.env.CHECK_MULTIPLE_BUGS === "true";
+const INCLUDE_LOGS = process.env.INCLUDE_LOGS === "true";
 
 router.post("/jira-webhook", async (req, res) => {
     try {
@@ -15,7 +16,7 @@ router.post("/jira-webhook", async (req, res) => {
             return res.status(400).send("Invalid webhook payload");
         }
 
-        res.status(200).send("Webhook processed");
+        // res.status(200).send("Webhook processed");
 
         const issueType = issue.fields?.issuetype?.name;
         const issueKey = issue.key;
@@ -49,9 +50,20 @@ router.post("/jira-webhook", async (req, res) => {
         } else {
             await handleSingleBug(issueKey, issueTitle, issueDescription);
         }
+        res.status(200).send({
+            status: "success",
+            message: "Webhook processed",
+            isMultipleBugDetectionEnabled: CHECK_MULTIPLE_BUGS,
+            includeLogs: INCLUDE_LOGS,
+        });
     } catch (err) {
         console.error("Error handling Jira webhook:", err);
-        res.status(500).send("Server error");
+        res.status(500).send({
+            status: "failed",
+            message: err.message,
+            isMultipleBugDetectionEnabled: CHECK_MULTIPLE_BUGS,
+            includeLogs: INCLUDE_LOGS,
+        });
     }
 });
 
