@@ -5,27 +5,15 @@ import simpleGit from "simple-git";
 
 dotenv.config();
 
-const REPO_URL = process.env.REPO_URL;
-const LOCAL_PATH =
-    "D:\\Me\\Msc - SLIIT\\Y6S1\\Research\\Application\\eval-repos\\zulip";
+const EVAL_REPOS_ROOT =
+    "D:\\Me\\Msc - SLIIT\\Y6S1\\Research\\Application\\eval-repos";
 
-export const pullRepository = async (issueKey) => {
-    try {
-        await deleteGitRepository();
-        console.log("📥 Cloning repository...");
-
-        const git = simpleGit();
-        await git.clone(REPO_URL, LOCAL_PATH);
-
-        const repo = simpleGit(LOCAL_PATH);
-
-        await repo.pull("origin", "HEAD");
-
-        console.log("✅ Repository ready");
-    } catch (err) {
-        console.error("❌ Git error:", err.message);
-        throw err;
+export const resolveRepoRoot = () => {
+    const repoName = process.env.REPO;
+    if (!repoName) {
+        throw new Error("Missing env var REPO");
     }
+    return path.join(EVAL_REPOS_ROOT, repoName);
 };
 
 const ALLOWED_EXTENSIONS = new Set([
@@ -100,8 +88,7 @@ export const getFileList = async (dirPath) => {
             )
                 continue;
 
-            const relativePath = path.relative(process.cwd(), fullPath);
-            files.push(relativePath);
+            files.push(fullPath);
         }
     }
 
@@ -143,13 +130,43 @@ export const writeFileContent = async (filePath, content) => {
     }
 };
 
-export const pushCodeChanges = async (issueKey, issueTitle) => {
-    const repo = simpleGit(LOCAL_PATH);
+export const commitCodeChanges = async (repoRoot, issueKey, issueTitle) => {
+    const repo = simpleGit(repoRoot);
 
-    const branchName = `bug-fixer-bot-${issueKey}-${issueTitle
-        .toLowerCase()
-        .split(" ")
-        .join("-")}`;
+    await repo.fetch();
+    let defaultBranch = "main";
+    try {
+        const headRef = await repo.raw([
+            "rev-parse",
+            "--abbrev-ref",
+            "origin/HEAD",
+        ]);
+        const ref = headRef.trim();
+        const parts = ref.split("/");
+        defaultBranch = parts[parts.length - 1] || "main";
+    } catch {
+        defaultBranch = "main";
+    }
+    try {
+        await repo.checkout(defaultBranch);
+    } catch {
+        await repo.checkout("master");
+    }
+
+    const safePart = (value) =>
+        value
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .replace(/-{2,}/g, "-")
+            .slice(0, 80) || "untitled";
+    const branchName = `bug-fixer-bot-${safePart(issueKey)}-${safePart(
+        issueTitle,
+    )}`;
+    const locals = await repo.branchLocal();
+    if (locals.all.includes(branchName)) {
+        await repo.deleteLocalBranch(branchName, true);
+    }
     await repo.checkoutLocalBranch(branchName);
     console.log(`🌿 Created branch: ${branchName}`);
 
@@ -157,13 +174,5 @@ export const pushCodeChanges = async (issueKey, issueTitle) => {
     await repo.commit(`🪲 auto: fix ${issueKey}-${issueTitle}`);
     console.log("💾 Committed changes");
 
-    await repo.push("origin", branchName);
-    console.log(`🚀 Pushed '${branchName}' branch`);
-};
-
-export const deleteGitRepository = async () => {
-    if (fs.existsSync(LOCAL_PATH)) {
-        console.log("🧹 Removing existing repo folder...");
-        fs.rmSync(LOCAL_PATH, { recursive: true, force: true });
-    }
+    return branchName;
 };

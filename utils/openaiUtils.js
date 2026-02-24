@@ -5,6 +5,9 @@ const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 dotenv.config();
 
+const OPENAI_TIMEOUT_MS = 60_000;
+const OPENAI_MAX_RETRIES = 0;
+
 export const predictBuggyFiles = async (bugDescription, fileList) => {
     const prompt = `
 You are an experienced software engineer. 
@@ -18,12 +21,14 @@ Files:
 ${fileList.join("\n")}
 `;
 
-    const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.4,
-    });
-
+    const response = await openai.chat.completions.create(
+        {
+            model: "gpt-4o-mini",
+            messages: [{ role: "user", content: prompt }],
+            temperature: 0.4,
+        },
+        { timeout: OPENAI_TIMEOUT_MS, maxRetries: OPENAI_MAX_RETRIES },
+    );
     return response.choices[0].message.content;
 };
 
@@ -59,11 +64,14 @@ Code:
 ${content}${errorLogsSection}
 `;
 
-    const response = await openai.chat.completions.create({
-        model: "gpt-5-mini",
-        messages: [{ role: "user", content: prompt }],
-        temperature: 1,
-    });
+    const response = await openai.chat.completions.create(
+        {
+            model: "gpt-5-mini",
+            messages: [{ role: "user", content: prompt }],
+            temperature: 1,
+        },
+        { timeout: OPENAI_TIMEOUT_MS, maxRetries: OPENAI_MAX_RETRIES },
+    );
 
     const output = response.choices[0].message.content?.trim();
 

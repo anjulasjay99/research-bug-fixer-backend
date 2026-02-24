@@ -1,75 +1,97 @@
 import {
-    pullRepository,
-    pushCodeChanges,
-    deleteGitRepository,
+    commitCodeChanges,
+    resolveRepoRoot,
     getFileList,
     readFileAsString,
     writeFileContent,
 } from "../utils/gitRepoUtils.js";
 import { fixBuggyFiles } from "../utils/openaiUtils.js";
 import { getBuggyFiles } from "../utils/bugFinderUtil.js";
-import { getLogs } from "../utils/logFinderUtil.js";
-import path from "path";
 import dotenv from "dotenv";
 dotenv.config();
 
-const LOCAL_PATH =
-    "D:\\Me\\Msc - SLIIT\\Y6S1\\Research\\Application\\eval-repos\\zulip";
-const INCLUDE_LOGS = process.env.INCLUDE_LOGS === "true";
+export async function handleSingleBug(
+    issueKey,
+    issueTitle,
+    issueDescription,
+    fileList,
+    errorLogs,
+) {
+    const repoRoot = resolveRepoRoot();
+    let processingFile = null;
 
-export async function handleSingleBug(issueKey, issueTitle, issueDescription) {
-    // await pullRepository(issueKey);
-
-    console.log("Getting the file list");
-    const fileList = await getFileList(LOCAL_PATH);
-    // console.log(`Files: ${fileList}`);
+    const effectiveFileList =
+        Array.isArray(fileList) && fileList.length > 0
+            ? fileList
+            : await getFileList(repoRoot);
     const buggyFileList = await getBuggyFiles(
         issueTitle,
         issueDescription,
-        fileList,
-        3,
+        effectiveFileList,
+        10,
     );
     console.log(`buggfiles: ${JSON.stringify(buggyFileList)}`);
 
-    let logs = [];
-    if (INCLUDE_LOGS) {
-        logs = await getLogs(
-            buggyFileList.map(({ file }) =>
-                file.replace(/^git-repos[\\/]/, "").replace(/\\/g, "/"),
-            ),
-        );
-    }
+    const logs = Array.isArray(errorLogs) ? errorLogs : [];
 
-    for (let i = 0; i < buggyFileList.length; i++) {
-        const filePath = buggyFileList[i].file;
+    try {
+        for (let i = 0; i < buggyFileList.length; i++) {
+            const filePath = buggyFileList[i].file;
+            processingFile = filePath;
 
-        const fileLogs = INCLUDE_LOGS
-            ? logs.find(
-                  (log) =>
-                      log.file ===
-                      filePath
-                          .replace(/^git-repos[\\/]/, "")
-                          .replace(/\\/g, "/"),
-              )?.logs || []
-            : [];
+            const fileLogs =
+                logs.find((log) => {
+                    const rel = filePath
+                        .replace(repoRoot, "")
+                        .replace(/^[\\/]/, "")
+                        .replace(/\\/g, "/");
+                    return log.file === rel;
+                })?.logs || [];
 
-        const fileContent = await readFileAsString(filePath);
+            const fileContent = await readFileAsString(filePath);
 
-        console.log(`Trying file: ${filePath}`);
+            console.log(`Trying file: ${filePath}`);
 
-        const result = await fixBuggyFiles(
-            issueDescription,
-            fileContent,
-            fileLogs,
-        );
+            const result = await fixBuggyFiles(
+                issueDescription,
+                fileContent,
+                fileLogs,
+            );
 
-        if (result !== false) {
-            await writeFileContent(filePath, result);
-            await pushCodeChanges(issueKey, issueTitle);
-            // await deleteGitRepository();
-            return;
+            if (result !== false) {
+                await writeFileContent(filePath, result);
+                const branch = await commitCodeChanges(
+                    repoRoot,
+                    issueKey,
+                    issueTitle,
+                );
+                return {
+                    repository: process.env.REPO,
+                    repoRoot,
+                    fixed_file: filePath,
+                    issueKey,
+                    title: issueTitle,
+                    description: issueDescription,
+                    branch,
+                    candidates: buggyFileList,
+                    providedFileList: Array.isArray(fileList)
+                        ? fileList.length
+                        : 0,
+                    providedErrorLogs: Array.isArray(errorLogs)
+                        ? errorLogs.length
+                        : 0,
+                    logs,
+                };
+            }
         }
+    } catch (error) {
+        if (!error.processingFile) {
+            error.processingFile = processingFile;
+        }
+        throw error;
     }
 
-    throw new Error("No fix found for single bug");
+    const noFixError = new Error("No fix found for single bug");
+    noFixError.processingFile = processingFile;
+    throw noFixError;
 }
