@@ -27,23 +27,31 @@ router.post("/jira-webhook", async (req, res) => {
             return;
         }
 
-        console.log("🐞 Bug received:", issueKey);
+        console.log("Bug received:", issueKey);
 
         if (CHECK_MULTIPLE_BUGS) {
-            const analysis = await analyzeBugScenarios(
-                issueTitle,
-                issueDescription,
-            );
-
-            console.log(`analysis: ${JSON.stringify(analysis)}`);
-
-            if (analysis.isMultipleBugs) {
-                console.log(
-                    `🔀 Multiple bugs detected: ${analysis.bugs.length}`,
+            try {
+                const analysis = await analyzeBugScenarios(
+                    issueTitle,
+                    issueDescription,
                 );
-                await handleMultipleBugs(issueKey, issueTitle, analysis.bugs);
-            } else {
-                console.log("🟢 Single bug detected");
+
+                console.log(`analysis: ${JSON.stringify(analysis)}`);
+
+                if (analysis.isMultipleBugs) {
+                    console.log(
+                        `Multiple bugs detected: ${analysis.bugs.length}`,
+                    );
+                    await handleMultipleBugs(issueKey, issueTitle, analysis.bugs);
+                } else {
+                    console.log("Single bug detected");
+                    await handleSingleBug(issueKey, issueTitle, issueDescription);
+                }
+            } catch (analysisError) {
+                console.error(
+                    "Bug scenario analysis unavailable, falling back to single bug workflow:",
+                    analysisError,
+                );
                 await handleSingleBug(issueKey, issueTitle, issueDescription);
             }
         } else {
@@ -51,7 +59,9 @@ router.post("/jira-webhook", async (req, res) => {
         }
     } catch (err) {
         console.error("Error handling Jira webhook:", err);
-        res.status(500).send("Server error");
+        if (!res.headersSent) {
+            return res.status(500).send("Server error");
+        }
     }
 });
 

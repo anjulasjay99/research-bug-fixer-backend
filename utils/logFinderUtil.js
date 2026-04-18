@@ -24,5 +24,6 @@ export async function getLogs(files) {
     }
 
     const data = await response.json();
+    console.log(`Logs received: ${JSON.stringify(data)}`);
     return data;
 }
