@@ -6,8 +6,6 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const router = Router();
-const CHECK_MULTIPLE_BUGS = process.env.CHECK_MULTIPLE_BUGS === "true";
-const INCLUDE_LOGS = process.env.INCLUDE_LOGS === "true";
 
 router.post("/jira-webhook", async (req, res) => {
     try {
@@ -21,7 +19,9 @@ router.post("/jira-webhook", async (req, res) => {
         const issueTitle = issue.fields?.summary;
         const issueDescription = issue.fields?.description;
         const issueFileList = issue.file_list || [];
-        const issueErrorLogs = issue.error_logs || [];
+
+        const isMultipleBugDetectionEnabled = issue.multibug === true;
+        const isLocalizationEnabled = issue.localization === true;
 
         if (issueType !== "Bug" || !issueDescription) {
             console.log(`Ignored issue of type: ${issueType}`);
@@ -36,31 +36,24 @@ router.post("/jira-webhook", async (req, res) => {
 
         console.log("🐞 Bug received:", issueKey);
 
-        if (CHECK_MULTIPLE_BUGS) {
-            const analysis = await analyzeBugScenarios(
-                issueTitle,
-                issueDescription,
-            );
-
+        if (isMultipleBugDetectionEnabled) {
+            const analysis = await analyzeBugScenarios(issueTitle, issueDescription);
             console.log(`analysis: ${JSON.stringify(analysis)}`);
 
             if (analysis.isMultipleBugs) {
-                console.log(
-                    `🔀 Multiple bugs detected: ${analysis.bugs.length}`,
-                );
+                console.log(`🔀 Multiple bugs detected: ${analysis.bugs.length}`);
                 const results = await handleMultipleBugs(
                     issueKey,
                     issueTitle,
                     analysis.bugs,
                     issueFileList,
-                    issueErrorLogs,
+                    isLocalizationEnabled,
                 );
                 return res.status(200).send({
                     status: "success",
-                    message: "Webhook processed",
-                    isMultipleBugDetectionEnabled: CHECK_MULTIPLE_BUGS,
-                    includeLogs: INCLUDE_LOGS,
-                    analysis,
+                    issueKey,
+                    isMultipleBugDetectionEnabled,
+                    includeLogs: isLocalizationEnabled,
                     results,
                 });
             } else {
@@ -70,14 +63,12 @@ router.post("/jira-webhook", async (req, res) => {
                     issueTitle,
                     issueDescription,
                     issueFileList,
-                    issueErrorLogs,
+                    isLocalizationEnabled,
                 );
                 return res.status(200).send({
                     status: "success",
-                    message: "Webhook processed",
-                    isMultipleBugDetectionEnabled: CHECK_MULTIPLE_BUGS,
-                    includeLogs: INCLUDE_LOGS,
-                    analysis,
+                    isMultipleBugDetectionEnabled,
+                    includeLogs: isLocalizationEnabled,
                     ...result,
                 });
             }
@@ -87,13 +78,12 @@ router.post("/jira-webhook", async (req, res) => {
                 issueTitle,
                 issueDescription,
                 issueFileList,
-                issueErrorLogs,
+                isLocalizationEnabled,
             );
             return res.status(200).send({
                 status: "success",
-                message: "Webhook processed",
-                isMultipleBugDetectionEnabled: CHECK_MULTIPLE_BUGS,
-                includeLogs: INCLUDE_LOGS,
+                isMultipleBugDetectionEnabled,
+                includeLogs: isLocalizationEnabled,
                 ...result,
             });
         }
@@ -103,8 +93,6 @@ router.post("/jira-webhook", async (req, res) => {
             status: "failed",
             message: err.message,
             processingFile: err.processingFile || null,
-            isMultipleBugDetectionEnabled: CHECK_MULTIPLE_BUGS,
-            includeLogs: INCLUDE_LOGS,
         });
     }
 });
